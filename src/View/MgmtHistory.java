@@ -185,9 +185,8 @@ public class MgmtHistory extends javax.swing.JPanel {
         int result = JOptionPane.showConfirmDialog(null, message, "SEARCH HISTORY", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
 
         if (result == JOptionPane.OK_OPTION) {
-            String query = searchFld.getText() == null ? "" : searchFld.getText().trim();
-            if (query.isEmpty() || query.length() > SQLite.MAX_PRODUCT_NAME_LEN
-                    || query.matches(".*[\\r\\n\\p{Cntrl}].*")) {
+            String query = searchFld.getText();
+            if (!sqlite.isValidProductName(query)) {
                 sqlite.addLogs("VALIDATION_FAILURE", String.valueOf(Authorization.currentUsername()),
                         "History search input rejected.", java.time.Instant.now().toString());
                 JOptionPane.showMessageDialog(this, "Invalid input. Nothing was changed.");

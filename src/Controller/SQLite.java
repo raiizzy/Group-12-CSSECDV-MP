@@ -22,7 +22,7 @@ public class SQLite {
     String driverURL = "jdbc:sqlite:" + "database.db";
 
     public static final int MAX_USERNAME_LEN = 32;
-    public static final int MAX_PRODUCT_NAME_LEN = 64;
+    public static final int MAX_PRODUCT_NAME_LEN = 50;
     public static final int MAX_LOG_TEXT_LEN = 255;
     public static final int MAX_QUANTITY = 100_000;
     public static final double MAX_PRICE = 1_000_000.00;
@@ -30,7 +30,7 @@ public class SQLite {
     private static final java.util.regex.Pattern USERNAME_PATTERN =
             java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,32}");
     private static final java.util.regex.Pattern PRODUCT_NAME_PATTERN =
-            java.util.regex.Pattern.compile("[A-Za-z0-9 _\\-().]{1,64}");
+            java.util.regex.Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9 ]*[A-Za-z0-9])?");
     private static final java.time.format.DateTimeFormatter AUDIT_TS_FMT =
             java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
 
@@ -46,9 +46,8 @@ public class SQLite {
 
     public boolean isValidProductName(String name) {
         return name != null
-                && !name.trim().isEmpty()
                 && name.length() <= MAX_PRODUCT_NAME_LEN
-                && PRODUCT_NAME_PATTERN.matcher(name.trim()).matches();
+                && PRODUCT_NAME_PATTERN.matcher(name).matches();
     }
 
     public boolean isValidStock(int stock) {
@@ -288,7 +287,7 @@ public class SQLite {
         try (Connection conn = openConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             stmt.setString(1, username);
-            stmt.setString(2, name.trim());
+            stmt.setString(2, name);
             stmt.setInt(3, stock);
             stmt.setString(4, ts);
             return stmt.executeUpdate() > 0;
@@ -323,6 +322,7 @@ public class SQLite {
 
     public void insertProduct(String name, int stock, double price) {
         Authorization.require(Authorization.Permission.MANAGE_PRODUCTS);
+        validateProductDetails(name, stock, price);
         write("Unable to add the product.", c -> {
             try (PreparedStatement s = c.prepareStatement("INSERT INTO product(name, stock, price) VALUES (?, ?, ?)")) {
                 s.setString(1, name);
@@ -335,6 +335,7 @@ public class SQLite {
 
     public void updateProduct(String originalName, String name, int stock, double price) {
         Authorization.require(Authorization.Permission.MANAGE_PRODUCTS);
+        validateProductDetails(name, stock, price);
         write("Unable to update the product.", c -> {
             try (PreparedStatement s = c.prepareStatement(
                     "UPDATE product SET name = ?, stock = ?, price = ? WHERE name = ?")) {
@@ -353,6 +354,13 @@ public class SQLite {
         });
     }
 
+    private void validateProductDetails(String name, int stock, double price) {
+        if (!isValidProductName(name) || !isValidStock(stock) || !isValidPrice(price)) {
+            logValidationFailure(Authorization.currentUsername(), "Product", "Invalid name, stock, or price.");
+            throw new IllegalArgumentException("Invalid product details.");
+        }
+    }
+
     public void deleteProduct(String name) {
         Authorization.require(Authorization.Permission.MANAGE_PRODUCTS);
         write("Unable to delete the product.", c -> {
@@ -364,7 +372,6 @@ public class SQLite {
     }
 
     /** Atomic: stock decrement and history row succeed together or not at all. */
-    /** Atomic: stock decrement and history row succeed together or not at all. */
     public boolean purchaseProduct(String productName, int quantity) {
         Authorization.require(Authorization.Permission.PURCHASE_PRODUCT);
         String username = Authorization.currentUsername();   // taken from the session, never from the UI
@@ -375,14 +382,13 @@ public class SQLite {
             logValidationFailure(username, "Purchase", "Invalid product name or quantity.");
             return false;
         }
-        String trimmedName = productName.trim();
         boolean[] done = {false};
         write("Unable to complete the purchase.", c -> {
             int updated;
             try (PreparedStatement s = c.prepareStatement(
                     "UPDATE product SET stock = stock - ? WHERE name = ? AND stock >= ?")) {
                 s.setInt(1, quantity);
-                s.setString(2, trimmedName);
+                s.setString(2, productName);
                 s.setInt(3, quantity);
                 updated = s.executeUpdate();
             }
@@ -393,13 +399,9 @@ public class SQLite {
                     "INSERT INTO history(username, name, stock, timestamp, unit_price) "
                             + "SELECT ?, name, ?, ?, price FROM product WHERE name = ?")) {
                 s.setString(1, username);
-                s.setString(2, trimmedName);
-                s.setInt(3, quantity);
-                s.setString(4, currentAuditTimestamp());
-                s.executeUpdate();
                 s.setInt(2, quantity);
-                s.setString(3, trimmedName);
-                s.setString(4, currentAuditTimestamp());
+                s.setString(3, currentAuditTimestamp());
+                s.setString(4, productName);
                 if (s.executeUpdate() != 1) {
                     throw new SQLException("Purchase history row was not inserted.");
                 }

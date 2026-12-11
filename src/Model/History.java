@@ -7,8 +7,6 @@ package Model;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 
 /**
@@ -24,8 +22,6 @@ public class History {
     private final BigDecimal unitPrice;
     private Timestamp timestamp;
 
-    private SimpleDateFormat dateformat = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss.SSS");
-    
     public History(String username, String name, int stock){
         this.username = username;
         this.name = name;
@@ -44,10 +40,12 @@ public class History {
         this.name = name;
         this.stock = stock;
         this.unitPrice = unitPrice;
-        try {
-            this.timestamp = new Timestamp(dateformat.parse(timestamp).getTime());
-        } catch (ParseException ex) {
-            ex.printStackTrace();
+        if (timestamp != null) {
+            try {
+                this.timestamp = Timestamp.valueOf(timestamp);
+            } catch (IllegalArgumentException invalidTimestamp) {
+                this.timestamp = null;
+            }
         }
     }
     

@@ -23,7 +23,6 @@ import javax.swing.table.DefaultTableModel;
  */
 public class MgmtProduct extends javax.swing.JPanel {
 
-    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9 ]{0,48}[A-Za-z0-9])?");
     private static final Pattern WHOLE = Pattern.compile("[0-9]{1,7}");
     private static final Pattern MONEY = Pattern.compile("[0-9]{1,7}(\\.[0-9]{1,2})?");
     private static final String BAD_INPUT = "Invalid input. Nothing was changed.";
@@ -214,7 +213,7 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        String qty = stockFld.getText().trim();
+        String qty = stockFld.getText();
         if (!WHOLE.matcher(qty).matches()) {
             rejectInput("Purchase");
             return;
@@ -254,10 +253,10 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        String prodName = nameFld.getText().trim();
-        String stockRaw = stockFld.getText().trim();
-        String priceRaw = priceFld.getText().trim();
-        if (!NAME.matcher(prodName).matches() || !WHOLE.matcher(stockRaw).matches()
+        String prodName = nameFld.getText();
+        String stockRaw = stockFld.getText();
+        String priceRaw = priceFld.getText();
+        if (!sqlite.isValidProductName(prodName) || !WHOLE.matcher(stockRaw).matches()
                 || !MONEY.matcher(priceRaw).matches()) {
             rejectInput("Product");
             return;
@@ -271,7 +270,7 @@ public class MgmtProduct extends javax.swing.JPanel {
             rejectInput("Product");
             return;
         }
-        if (!sqlite.isValidProductName(prodName) || !sqlite.isValidStock(parsedStock)
+        if (!sqlite.isValidStock(parsedStock)
                 || !sqlite.isValidPrice(parsedPrice)) {
             rejectInput("Product");
             return;
@@ -304,10 +303,10 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        String prodName = nameFld.getText().trim();
-        String stockRaw = stockFld.getText().trim();
-        String priceRaw = priceFld.getText().trim();
-        if (!NAME.matcher(prodName).matches() || !WHOLE.matcher(stockRaw).matches()
+        String prodName = nameFld.getText();
+        String stockRaw = stockFld.getText();
+        String priceRaw = priceFld.getText();
+        if (!sqlite.isValidProductName(prodName) || !WHOLE.matcher(stockRaw).matches()
                 || !MONEY.matcher(priceRaw).matches()) {
             rejectInput("Product");
             return;
@@ -321,7 +320,7 @@ public class MgmtProduct extends javax.swing.JPanel {
             rejectInput("Product");
             return;
         }
-        if (!sqlite.isValidProductName(prodName) || !sqlite.isValidStock(parsedStock)
+        if (!sqlite.isValidStock(parsedStock)
                 || !sqlite.isValidPrice(parsedPrice)) {
             rejectInput("Product");
             return;
