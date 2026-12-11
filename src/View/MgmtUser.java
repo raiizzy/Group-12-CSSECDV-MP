@@ -5,13 +5,15 @@
  */
 package View;
 
+import Controller.Authentication;
+import Controller.Authentication.SignedInUser;
 import Controller.SQLite;
 import Model.User;
+import java.sql.SQLException;
 import java.util.ArrayList;
-import javax.swing.JComboBox;
-import javax.swing.JDialog;
+import java.util.Arrays;
+import java.util.function.Supplier;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
@@ -24,6 +26,13 @@ public class MgmtUser extends javax.swing.JPanel {
 
     public SQLite sqlite;
     public DefaultTableModel tableModel;
+    private Authentication authentication;
+    private Supplier<SignedInUser> session = () -> null;
+
+    public void configureAuthentication(Authentication authentication, Supplier<SignedInUser> session) {
+        this.authentication = authentication;
+        this.session = session;
+    }
     
     public MgmtUser(SQLite sqlite) {
         initComponents();
@@ -49,7 +58,6 @@ public class MgmtUser extends javax.swing.JPanel {
         for(int nCtr = 0; nCtr < users.size(); nCtr++){
             tableModel.addRow(new Object[]{
                 users.get(nCtr).getUsername(), 
-                users.get(nCtr).getPassword(), 
                 users.get(nCtr).getRole(), 
                 users.get(nCtr).getLocked()});
         }
@@ -82,17 +90,17 @@ public class MgmtUser extends javax.swing.JPanel {
         table.setFont(new java.awt.Font("SansSerif", 0, 14)); // NOI18N
         table.setModel(new javax.swing.table.DefaultTableModel(
             new Object [][] {
-                {null, null, null, null},
-                {null, null, null, null},
-                {null, null, null, null},
-                {null, null, null, null}
+                {null, null, null},
+                {null, null, null},
+                {null, null, null},
+                {null, null, null}
             },
             new String [] {
-                "Username", "Password", "Role", "Locked"
+                "Username", "Role", "Locked"
             }
         ) {
             boolean[] canEdit = new boolean [] {
-                false, false, false, false
+                false, false, false
             };
 
             public boolean isCellEditable(int rowIndex, int columnIndex) {
@@ -104,9 +112,8 @@ public class MgmtUser extends javax.swing.JPanel {
         jScrollPane1.setViewportView(table);
         if (table.getColumnModel().getColumnCount() > 0) {
             table.getColumnModel().getColumn(0).setPreferredWidth(160);
-            table.getColumnModel().getColumn(1).setPreferredWidth(400);
+            table.getColumnModel().getColumn(1).setPreferredWidth(100);
             table.getColumnModel().getColumn(2).setPreferredWidth(100);
-            table.getColumnModel().getColumn(3).setPreferredWidth(100);
         }
 
         editRoleBtn.setBackground(new java.awt.Color(255, 255, 255));
@@ -181,12 +188,8 @@ public class MgmtUser extends javax.swing.JPanel {
     private void editRoleBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_editRoleBtnActionPerformed
         if(table.getSelectedRow() >= 0){
             String[] options = {"1-DISABLED","2-CLIENT","3-STAFF","4-MANAGER","5-ADMIN"};
-            JComboBox optionList = new JComboBox(options);
-            
-            optionList.setSelectedIndex((int)tableModel.getValueAt(table.getSelectedRow(), 2) - 1);
-            
             String result = (String) JOptionPane.showInputDialog(null, "USER: " + tableModel.getValueAt(table.getSelectedRow(), 0), 
-                "EDIT USER ROLE", JOptionPane.QUESTION_MESSAGE, null, options, options[(int)tableModel.getValueAt(table.getSelectedRow(), 2) - 1]);
+                "EDIT USER ROLE", JOptionPane.QUESTION_MESSAGE, null, options, options[(int)tableModel.getValueAt(table.getSelectedRow(), 1) - 1]);
             
             if(result != null){
                 System.out.println(tableModel.getValueAt(table.getSelectedRow(), 0));
@@ -206,37 +209,74 @@ public class MgmtUser extends javax.swing.JPanel {
     }//GEN-LAST:event_deleteBtnActionPerformed
 
     private void lockBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_lockBtnActionPerformed
-        if(table.getSelectedRow() >= 0){
-            String state = "lock";
-            if("1".equals(tableModel.getValueAt(table.getSelectedRow(), 3) + "")){
-                state = "unlock";
+        int row = table.getSelectedRow();
+        if (row < 0 || authentication == null) {
+            return;
+        }
+        String username = (String) tableModel.getValueAt(row, 0);
+        boolean lock = (Integer) tableModel.getValueAt(row, 1) != Authentication.DISABLED;
+        String action = lock ? "Disable" : "Re-enable";
+        JPasswordField current = new JPasswordField();
+        designer(current, "YOUR ADMIN PASSWORD");
+        Object[] prompt = {action + " " + username + "?", current};
+
+        if (JOptionPane.showConfirmDialog(this, prompt, action + " account",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            current.setText("");
+            return;
+        }
+        char[] password = current.getPassword();
+        try {
+            String error = authentication.setDisabled(session.get(), username, lock, password);
+            JOptionPane.showMessageDialog(this, error == null ? "Account updated." : error);
+            if (error == null) {
+                init();
             }
-            
-            int result = JOptionPane.showConfirmDialog(null, "Are you sure you want to " + state + " " + tableModel.getValueAt(table.getSelectedRow(), 0) + "?", "DELETE USER", JOptionPane.YES_NO_OPTION);
-            
-            if (result == JOptionPane.YES_OPTION) {
-                System.out.println(tableModel.getValueAt(table.getSelectedRow(), 0));
-            }
+        } catch (SQLException | RuntimeException failure) {
+            JOptionPane.showMessageDialog(this, "Unable to update the account.");
+        } finally {
+            Arrays.fill(password, '\0');
+            current.setText("");
         }
     }//GEN-LAST:event_lockBtnActionPerformed
 
     private void chgpassBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chgpassBtnActionPerformed
-        if(table.getSelectedRow() >= 0){
-            JTextField password = new JPasswordField();
-            JTextField confpass = new JPasswordField();
-            designer(password, "PASSWORD");
-            designer(confpass, "CONFIRM PASSWORD");
-            
-            Object[] message = {
-                "Enter New Password:", password, confpass
-            };
+        int row = table.getSelectedRow();
+        if (row < 0 || authentication == null) {
+            return;
+        }
+        String username = (String) tableModel.getValueAt(row, 0);
+        JPasswordField current = new JPasswordField();
+        JPasswordField password = new JPasswordField();
+        JPasswordField confirmation = new JPasswordField();
+        designer(current, "YOUR ADMIN PASSWORD");
+        designer(password, "NEW PASSWORD");
+        designer(confirmation, "CONFIRM NEW PASSWORD");
+        Object[] prompt = {"Change password for " + username + "?", current, password, confirmation};
+        if (JOptionPane.showConfirmDialog(this, prompt, "Change password",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            current.setText("");
+            password.setText("");
+            confirmation.setText("");
+            return;
+        }
 
-            int result = JOptionPane.showConfirmDialog(null, message, "CHANGE PASSWORD", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
-            
-            if (result == JOptionPane.OK_OPTION) {
-                System.out.println(password.getText());
-                System.out.println(confpass.getText());
-            }
+        char[] currentCharacters = current.getPassword();
+        char[] newCharacters = password.getPassword();
+        char[] confirmationCharacters = confirmation.getPassword();
+        try {
+            String error = authentication.changePassword(session.get(), username,
+                    currentCharacters, newCharacters, confirmationCharacters);
+            JOptionPane.showMessageDialog(this, error == null ? "Password changed." : error);
+        } catch (SQLException | RuntimeException failure) {
+            JOptionPane.showMessageDialog(this, "Unable to change the password.");
+        } finally {
+            Arrays.fill(currentCharacters, '\0');
+            Arrays.fill(newCharacters, '\0');
+            Arrays.fill(confirmationCharacters, '\0');
+            current.setText("");
+            password.setText("");
+            confirmation.setText("");
         }
     }//GEN-LAST:event_chgpassBtnActionPerformed
 

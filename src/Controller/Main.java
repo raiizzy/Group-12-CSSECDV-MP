@@ -9,6 +9,7 @@ import View.Frame;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Date;
+import javax.swing.SwingUtilities;
 
 
 
@@ -17,7 +18,7 @@ public class Main {
     public SQLite sqlite;
     
     public static void main(String[] args) {
-        new Main().init();
+        SwingUtilities.invokeLater(() -> new Main().init());
     }
     
     public void init(){

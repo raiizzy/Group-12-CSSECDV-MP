@@ -39,6 +39,22 @@ public class MgmtHistory extends javax.swing.JPanel {
 //        reportBtn.setVisible(false);
     }
 
+    private boolean ownHistoryOnly;
+    private String signedInUsername;
+
+    void limitToUser(String username) {
+        ownHistoryOnly = true;
+        signedInUsername = username;
+        tableModel.setRowCount(0);
+    }
+
+    private ArrayList<History> loadHistory() {
+        if (!ownHistoryOnly) {
+            return sqlite.getHistory();
+        }
+        return signedInUsername == null ? new ArrayList<>() : sqlite.getHistory(signedInUsername);
+    }
+
     public void init(){
 //      CLEAR TABLE
         for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
@@ -46,7 +62,7 @@ public class MgmtHistory extends javax.swing.JPanel {
         }
         
 //      LOAD CONTENTS
-        ArrayList<History> history = sqlite.getHistory();
+        ArrayList<History> history = loadHistory();
         for(int nCtr = 0; nCtr < history.size(); nCtr++){
             Product product = sqlite.getProduct(history.get(nCtr).getName());
             tableModel.addRow(new Object[]{
@@ -175,7 +191,7 @@ public class MgmtHistory extends javax.swing.JPanel {
             }
 
 //          LOAD CONTENTS
-            ArrayList<History> history = sqlite.getHistory();
+            ArrayList<History> history = loadHistory();
             for(int nCtr = 0; nCtr < history.size(); nCtr++){
                 if(searchFld.getText().contains(history.get(nCtr).getUsername()) || 
                    history.get(nCtr).getUsername().contains(searchFld.getText()) || 

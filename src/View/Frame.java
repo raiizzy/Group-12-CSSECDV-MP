@@ -1,9 +1,14 @@
 package View;
 
+import Controller.Authentication;
+import Controller.Authentication.SignedInUser;
 import Controller.Main;
-import java.awt.BorderLayout;
 import java.awt.CardLayout;
-import java.awt.Dimension;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import javax.swing.JOptionPane;
 import javax.swing.WindowConstants;
 
 public class Frame extends javax.swing.JFrame {
@@ -180,28 +185,27 @@ public class Frame extends javax.swing.JFrame {
     }// </editor-fold>//GEN-END:initComponents
 
     private void adminBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_adminBtnActionPerformed
-        adminHomePnl.showPnl("home");
-        contentView.show(Content, "adminHomePnl");
+        showRoleHome(Authentication.ADMIN);
     }//GEN-LAST:event_adminBtnActionPerformed
 
     private void managerBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_managerBtnActionPerformed
-        managerHomePnl.showPnl("home");
-        contentView.show(Content, "managerHomePnl");
+        showRoleHome(Authentication.MANAGER);
     }//GEN-LAST:event_managerBtnActionPerformed
 
     private void staffBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_staffBtnActionPerformed
-        staffHomePnl.showPnl("home");
-        contentView.show(Content, "staffHomePnl");
+        showRoleHome(Authentication.STAFF);
     }//GEN-LAST:event_staffBtnActionPerformed
 
     private void clientBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_clientBtnActionPerformed
-        clientHomePnl.showPnl("home");
-        contentView.show(Content, "clientHomePnl");
+        showRoleHome(Authentication.CLIENT);
     }//GEN-LAST:event_clientBtnActionPerformed
 
     private void logoutBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_logoutBtnActionPerformed
-        frameView.show(Container, "loginPnl");
+        loginNav();
     }//GEN-LAST:event_logoutBtnActionPerformed
+
+    private Authentication authentication;
+    private SignedInUser signedInUser;
 
     public Main main;
     public Login loginPnl = new Login();
@@ -221,10 +225,16 @@ public class Frame extends javax.swing.JFrame {
         this.setLocationRelativeTo(null);
         
         this.main = controller;
+        try {
+            authentication = new Authentication(main.sqlite);
+        } catch (SQLException | RuntimeException failure) {
+            authentication = null;
+        }
         loginPnl.frame = this;
         registerPnl.frame = this;
         
         adminHomePnl.init(main.sqlite);
+        adminHomePnl.mgmtUser.configureAuthentication(authentication, this::getSignedInUser);
         clientHomePnl.init(main.sqlite);
         managerHomePnl.init(main.sqlite);
         staffHomePnl.init(main.sqlite);
@@ -244,20 +254,116 @@ public class Frame extends javax.swing.JFrame {
         this.setVisible(true);
     }
     
-    public void mainNav(){
-        frameView.show(Container, "homePnl");
+
+    public SignedInUser getSignedInUser() {
+        return signedInUser;
     }
-    
-    public void loginNav(){
+
+    public void signIn(String username, char[] password) {
+        if (signedInUser != null) {
+            return;
+        }
+        if (authentication == null) {
+            JOptionPane.showMessageDialog(this, Authentication.LOGIN_FAILURE);
+            return;
+        }
+
+        try {
+            Authentication.LoginResult result = authentication.signIn(username, password);
+            if (result == null) {
+                JOptionPane.showMessageDialog(this, Authentication.LOGIN_FAILURE);
+                return;
+            }
+            signedInUser = result.getUser();
+            int role = signedInUser.getRole();
+            if (!showRoleHome(role)) {
+                JOptionPane.showMessageDialog(this, Authentication.LOGIN_FAILURE);
+                return;
+            }
+            adminBtn.setVisible(role == Authentication.ADMIN);
+            managerBtn.setVisible(role == Authentication.MANAGER);
+            staffBtn.setVisible(role == Authentication.STAFF);
+            clientBtn.setVisible(role == Authentication.CLIENT);
+            frameView.show(Container, "homePnl");
+
+            String previous = "This is your first recorded sign-in.";
+            if (result.getPreviousAttemptAt() != null && result.getPreviousAttemptStatus() != null) {
+                String time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")
+                        .withZone(ZoneId.systemDefault()).format(Instant.parse(result.getPreviousAttemptAt()));
+                previous = "Previous sign-in attempt: " + result.getPreviousAttemptStatus() + " at " + time;
+            }
+            JOptionPane.showMessageDialog(this, previous, "Sign-in history", JOptionPane.INFORMATION_MESSAGE);
+        } catch (SQLException | RuntimeException failure) {
+            loginNav();
+            JOptionPane.showMessageDialog(this, Authentication.LOGIN_FAILURE);
+        }
+    }
+
+    private boolean showRoleHome(int role) {
+        try {
+            int currentRole = authentication == null
+                    ? Authentication.DISABLED : authentication.currentRole(signedInUser);
+            if (signedInUser == null || currentRole != signedInUser.getRole()) {
+                loginNav();
+                return false;
+            }
+            if (currentRole != role) {
+                return false;
+            }
+            switch (role) {
+                case Authentication.CLIENT:
+                    clientHomePnl.setUsername(signedInUser.getUsername());
+                    clientHomePnl.showPnl("home");
+                    contentView.show(Content, "clientHomePnl");
+                    break;
+                case Authentication.STAFF:
+                    staffHomePnl.showPnl("home");
+                    contentView.show(Content, "staffHomePnl");
+                    break;
+                case Authentication.MANAGER:
+                    managerHomePnl.showPnl("home");
+                    contentView.show(Content, "managerHomePnl");
+                    break;
+                case Authentication.ADMIN:
+                    adminHomePnl.showPnl("home");
+                    contentView.show(Content, "adminHomePnl");
+                    break;
+                default:
+                    loginNav();
+                    return false;
+            }
+            return true;
+        } catch (SQLException | RuntimeException failure) {
+            loginNav();
+            return false;
+        }
+    }
+
+    public void loginNav() {
+        signedInUser = null;
+        clientHomePnl.setUsername(null);
         frameView.show(Container, "loginPnl");
     }
-    
-    public void registerNav(){
-        frameView.show(Container, "registerPnl");
+
+    public void registerNav() {
+        if (signedInUser == null) {
+            frameView.show(Container, "registerPnl");
+        }
     }
-    
-    public void registerAction(String username, String password, String confpass){
-        main.sqlite.addUser(username, password);
+
+    public boolean registerAction(String username, char[] password, char[] confirmation) {
+        if (authentication == null || signedInUser != null) {
+            JOptionPane.showMessageDialog(this, "Unable to register.");
+            return false;
+        }
+        try {
+            String error = authentication.register(username, password, confirmation);
+            JOptionPane.showMessageDialog(this, error == null ? "Client account registered. You can now sign in." : error);
+            return error == null;
+        } catch (SQLException | RuntimeException failure) {
+            JOptionPane.showMessageDialog(this, "Unable to register.");
+            return false;
+        }
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables

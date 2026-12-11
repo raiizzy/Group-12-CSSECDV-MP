@@ -7,14 +7,38 @@ import Model.User;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import org.sqlite.SQLiteConfig;
 
 public class SQLite {
     
     public int DEBUG_MODE = 0;
     String driverURL = "jdbc:sqlite:" + "database.db";
+
+    Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(driverURL);
+    }
+
+    Connection openAuthWriteConnection() throws SQLException {
+        SQLiteConfig config = new SQLiteConfig();
+        config.setTransactionMode(SQLiteConfig.TransactionMode.IMMEDIATE);
+        config.setBusyTimeout("5000");
+        return DriverManager.getConnection(driverURL, config.toProperties());
+    }
+
+    void insertUser(Connection connection, String username, String encodedPassword, int role) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "INSERT INTO users(username, password, role) VALUES (?, ?, ?)")) {
+            statement.setString(1, username);
+            statement.setString(2, encodedPassword);
+            statement.setInt(3, role);
+            statement.executeUpdate();
+        }
+    }
     
     public void createNewDatabase() {
         try (Connection conn = DriverManager.getConnection(driverURL)) {
@@ -179,46 +203,35 @@ public class SQLite {
         }
     }
     
+
     public void addUser(String username, String password) {
-        String sql = "INSERT INTO users(username,password) VALUES('" + username + "','" + password + "')";
-        
-        try (Connection conn = DriverManager.getConnection(driverURL);
-            Statement stmt = conn.createStatement()){
-            stmt.execute(sql);
-            
-//      PREPARED STATEMENT EXAMPLE
-//      String sql = "INSERT INTO users(username,password) VALUES(?,?)";
-//      PreparedStatement pstmt = conn.prepareStatement(sql)) {
-//      pstmt.setString(1, username);
-//      pstmt.setString(2, password);
-//      pstmt.executeUpdate();
-        } catch (Exception ex) {
-            System.out.print(ex);
-        }
+        addUser(username, password, Authentication.CLIENT);
     }
-    
-    
-    public ArrayList<History> getHistory(){
-        String sql = "SELECT id, username, name, stock, timestamp FROM history";
-        ArrayList<History> histories = new ArrayList<History>();
-        
-        try (Connection conn = DriverManager.getConnection(driverURL);
-            Statement stmt = conn.createStatement();
-            ResultSet rs = stmt.executeQuery(sql)){
-            
-            while (rs.next()) {
-                histories.add(new History(rs.getInt("id"),
-                                   rs.getString("username"),
-                                   rs.getString("name"),
-                                   rs.getInt("stock"),
-                                   rs.getString("timestamp")));
+
+    public ArrayList<History> getHistory() {
+        return getHistory(null);
+    }
+
+    public ArrayList<History> getHistory(String username) {
+        String sql = "SELECT id, username, name, stock, timestamp FROM history"
+                + (username == null ? "" : " WHERE username = ?");
+        ArrayList<History> histories = new ArrayList<>();
+        try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            if (username != null) {
+                statement.setString(1, username);
             }
-        } catch (Exception ex) {
-            System.out.print(ex);
+            try (ResultSet result = statement.executeQuery()) {
+                while (result.next()) {
+                    histories.add(new History(result.getInt("id"), result.getString("username"),
+                            result.getString("name"), result.getInt("stock"), result.getString("timestamp")));
+                }
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Unable to load purchase history.", failure);
         }
         return histories;
     }
-    
+
     public ArrayList<Logs> getLogs(){
         String sql = "SELECT id, event, username, desc, timestamp FROM logs";
         ArrayList<Logs> logs = new ArrayList<Logs>();
@@ -261,7 +274,7 @@ public class SQLite {
     }
     
     public ArrayList<User> getUsers(){
-        String sql = "SELECT id, username, password, role, locked FROM users";
+        String sql = "SELECT id, username, role FROM users";
         ArrayList<User> users = new ArrayList<User>();
         
         try (Connection conn = DriverManager.getConnection(driverURL);
@@ -271,26 +284,26 @@ public class SQLite {
             while (rs.next()) {
                 users.add(new User(rs.getInt("id"),
                                    rs.getString("username"),
-                                   rs.getString("password"),
+                                   null,
                                    rs.getInt("role"),
-                                   rs.getInt("locked")));
+                                   rs.getInt("role") == Authentication.DISABLED ? 1 : 0));
             }
         } catch (Exception ex) {}
         return users;
     }
     
+
     public void addUser(String username, String password, int role) {
-        String sql = "INSERT INTO users(username,password,role) VALUES('" + username + "','" + password + "','" + role + "')";
-        
-        try (Connection conn = DriverManager.getConnection(driverURL);
-            Statement stmt = conn.createStatement()){
-            stmt.execute(sql);
-            
-        } catch (Exception ex) {
-            System.out.print(ex);
+        char[] characters = password.toCharArray();
+        try (Connection connection = openConnection()) {
+            insertUser(connection, username, PasswordHashes.hash(characters), role);
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Unable to create account.", failure);
+        } finally {
+            java.util.Arrays.fill(characters, '\0');
         }
     }
-    
+
     public void removeUser(String username) {
         String sql = "DELETE FROM users WHERE username='" + username + "';";
 
