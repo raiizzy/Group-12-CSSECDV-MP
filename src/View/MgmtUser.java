@@ -7,6 +7,8 @@ package View;
 
 import Controller.Authentication;
 import Controller.Authentication.SignedInUser;
+import Controller.Authorization;
+import Controller.Authorization.Permission;
 import Controller.SQLite;
 import Model.User;
 import java.sql.SQLException;
@@ -46,20 +48,32 @@ public class MgmtUser extends javax.swing.JPanel {
 //        lockBtn.setVisible(false);
 //        chgpassBtn.setVisible(false);
     }
+
+    private char[] askAdminPassword(String question) {
+        JPasswordField current = new JPasswordField();
+        designer(current, "YOUR ADMIN PASSWORD");
+        Object[] prompt = {question, current};
+        if (JOptionPane.showConfirmDialog(this, prompt, "Confirm",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            current.setText("");
+            return null;
+        }
+        char[] password = current.getPassword();
+        current.setText("");
+        return password;
+    }
     
     public void init(){
-        //      CLEAR TABLE
-        for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
-            tableModel.removeRow(0);
+        tableModel.setRowCount(0);
+        if (!Authorization.can(Permission.MANAGE_USERS)) {
+            return;
         }
-        
-//      LOAD CONTENTS
-        ArrayList<User> users = sqlite.getUsers();
-        for(int nCtr = 0; nCtr < users.size(); nCtr++){
-            tableModel.addRow(new Object[]{
-                users.get(nCtr).getUsername(), 
-                users.get(nCtr).getRole(), 
-                users.get(nCtr).getLocked()});
+        try {
+            for (User u : sqlite.getUsers()) {
+                tableModel.addRow(new Object[]{u.getUsername(), u.getRole(), u.getLocked()});
+            }
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }
 
@@ -186,31 +200,66 @@ public class MgmtUser extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void editRoleBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_editRoleBtnActionPerformed
-        if(table.getSelectedRow() >= 0){
-            String[] options = {"1-DISABLED","2-CLIENT","3-STAFF","4-MANAGER","5-ADMIN"};
-            String result = (String) JOptionPane.showInputDialog(null, "USER: " + tableModel.getValueAt(table.getSelectedRow(), 0), 
-                "EDIT USER ROLE", JOptionPane.QUESTION_MESSAGE, null, options, options[(int)tableModel.getValueAt(table.getSelectedRow(), 1) - 1]);
-            
-            if(result != null){
-                System.out.println(tableModel.getValueAt(table.getSelectedRow(), 0));
-                System.out.println(result.charAt(0));
+        int row = table.getSelectedRow();
+        if (row < 0 || authentication == null || !Authorization.can(Permission.MANAGE_USERS)) {
+            return;
+        }
+        String username = (String) tableModel.getValueAt(row, 0);
+        int role = (Integer) tableModel.getValueAt(row, 1);
+        if (role == Authentication.DISABLED) {
+            JOptionPane.showMessageDialog(this, "Use LOCK/UNLOCK for disabled accounts.");
+            return;
+        }
+        String[] options = {"2-CLIENT", "3-STAFF", "4-MANAGER", "5-ADMIN"};
+        String result = (String) JOptionPane.showInputDialog(this, "USER: " + username, "EDIT USER ROLE",
+                JOptionPane.QUESTION_MESSAGE, null, options, options[role - 2]);
+        if (result == null) {
+            return;
+        }
+        char[] password = askAdminPassword("Change role for " + username + "?");
+        if (password == null) {
+            return;
+        }
+        try {
+            String error = authentication.changeRole(session.get(), username,
+                    Integer.parseInt(result.substring(0, 1)), password);
+            JOptionPane.showMessageDialog(this, error == null ? "Role updated." : error);
+            if (error == null) {
+                init();
             }
+        } catch (SQLException | RuntimeException failure) {
+            Errors.show(this, failure);
+        } finally {
+            Arrays.fill(password, '\0');
         }
     }//GEN-LAST:event_editRoleBtnActionPerformed
 
     private void deleteBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_deleteBtnActionPerformed
-        if(table.getSelectedRow() >= 0){
-            int result = JOptionPane.showConfirmDialog(null, "Are you sure you want to delete " + tableModel.getValueAt(table.getSelectedRow(), 0) + "?", "DELETE USER", JOptionPane.YES_NO_OPTION);
-            
-            if (result == JOptionPane.YES_OPTION) {
-                System.out.println(tableModel.getValueAt(table.getSelectedRow(), 0));
+        int row = table.getSelectedRow();
+        if (row < 0 || authentication == null || !Authorization.can(Permission.MANAGE_USERS)) {
+            return;
+        }
+        String username = (String) tableModel.getValueAt(row, 0);
+        char[] password = askAdminPassword("Delete " + username + "?");
+        if (password == null) {
+            return;
+        }
+        try {
+            String error = authentication.deleteUser(session.get(), username, password);
+            JOptionPane.showMessageDialog(this, error == null ? "Account deleted." : error);
+            if (error == null) {
+                init();
             }
+        } catch (SQLException | RuntimeException failure) {
+            Errors.show(this, failure);
+        } finally {
+            Arrays.fill(password, '\0');
         }
     }//GEN-LAST:event_deleteBtnActionPerformed
 
     private void lockBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_lockBtnActionPerformed
         int row = table.getSelectedRow();
-        if (row < 0 || authentication == null) {
+        if (row < 0 || authentication == null || !Authorization.can(Permission.MANAGE_USERS)) {
             return;
         }
         String username = (String) tableModel.getValueAt(row, 0);
@@ -233,7 +282,7 @@ public class MgmtUser extends javax.swing.JPanel {
                 init();
             }
         } catch (SQLException | RuntimeException failure) {
-            JOptionPane.showMessageDialog(this, "Unable to update the account.");
+            Errors.show(this, failure);
         } finally {
             Arrays.fill(password, '\0');
             current.setText("");
@@ -242,7 +291,7 @@ public class MgmtUser extends javax.swing.JPanel {
 
     private void chgpassBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_chgpassBtnActionPerformed
         int row = table.getSelectedRow();
-        if (row < 0 || authentication == null) {
+        if (row < 0 || authentication == null || !Authorization.can(Permission.MANAGE_USERS)) {
             return;
         }
         String username = (String) tableModel.getValueAt(row, 0);
@@ -269,7 +318,7 @@ public class MgmtUser extends javax.swing.JPanel {
                     currentCharacters, newCharacters, confirmationCharacters);
             JOptionPane.showMessageDialog(this, error == null ? "Password changed." : error);
         } catch (SQLException | RuntimeException failure) {
-            JOptionPane.showMessageDialog(this, "Unable to change the password.");
+            Errors.show(this, failure);
         } finally {
             Arrays.fill(currentCharacters, '\0');
             Arrays.fill(newCharacters, '\0');

@@ -5,6 +5,7 @@
  */
 package View;
 //[255,102,51]
+import Controller.Authorization;
 import Controller.SQLite;
 import Model.History;
 import Model.Logs;
@@ -153,6 +154,9 @@ public class AdminHome extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void usersBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_usersBtnActionPerformed
+        if (!Authorization.can(Authorization.Permission.MANAGE_USERS)) {
+            return;
+        }
         mgmtUser.init();
         usersBtn.setForeground(Color.red);
         productsBtn.setForeground(Color.black);
@@ -162,7 +166,7 @@ public class AdminHome extends javax.swing.JPanel {
     }//GEN-LAST:event_usersBtnActionPerformed
 
     private void productsBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_productsBtnActionPerformed
-        if (!productsBtn.isVisible()) {
+        if (!productsBtn.isVisible() || !Authorization.can(Authorization.Permission.VIEW_PRODUCTS)) {
             return;
         }
         mgmtProduct.init();
@@ -174,7 +178,7 @@ public class AdminHome extends javax.swing.JPanel {
     }//GEN-LAST:event_productsBtnActionPerformed
 
     private void historyBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_historyBtnActionPerformed
-        if (!historyBtn.isVisible()) {
+        if (!historyBtn.isVisible() || !Authorization.can(Authorization.Permission.VIEW_ALL_HISTORY)) {
             return;
         }
         mgmtHistory.init();
@@ -186,6 +190,9 @@ public class AdminHome extends javax.swing.JPanel {
     }//GEN-LAST:event_historyBtnActionPerformed
 
     private void logsBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_logsBtnActionPerformed
+        if (!Authorization.can(Authorization.Permission.VIEW_LOGS)) {
+            return;
+        }
         mgmtLogs.init();
         usersBtn.setForeground(Color.black);
         productsBtn.setForeground(Color.black);

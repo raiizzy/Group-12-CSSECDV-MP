@@ -2,6 +2,7 @@ package View;
 
 import Controller.Authentication;
 import Controller.Authentication.SignedInUser;
+import Controller.Authorization;
 import Controller.Main;
 import java.awt.CardLayout;
 import java.sql.SQLException;
@@ -10,6 +11,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import javax.swing.JOptionPane;
 import javax.swing.WindowConstants;
+import javax.swing.SwingUtilities;
 
 public class Frame extends javax.swing.JFrame {
 
@@ -204,6 +206,11 @@ public class Frame extends javax.swing.JFrame {
         loginNav();
     }//GEN-LAST:event_logoutBtnActionPerformed
 
+    private void endSession(String message) {
+        loginNav();
+        JOptionPane.showMessageDialog(this, message);
+    }
+
     private Authentication authentication;
     private SignedInUser signedInUser;
 
@@ -230,6 +237,17 @@ public class Frame extends javax.swing.JFrame {
         } catch (SQLException | RuntimeException failure) {
             authentication = null;
         }
+
+        Authorization.configure(authentication, this::getSignedInUser, main.sqlite,
+                () -> SwingUtilities.invokeLater(() -> {
+                    if (signedInUser != null) {
+                        endSession("Your session has ended. Please sign in again.");
+                    }
+                }));
+        // Failsafe: any unhandled exception drops the user to the unprivileged login screen
+        Thread.setDefaultUncaughtExceptionHandler((thread, failure) ->
+                SwingUtilities.invokeLater(() -> endSession(Errors.GENERIC)));
+
         loginPnl.frame = this;
         registerPnl.frame = this;
         
@@ -308,6 +326,7 @@ public class Frame extends javax.swing.JFrame {
                 return false;
             }
             if (currentRole != role) {
+                Authorization.logViolation(signedInUser.getUsername(), "home panel for role " + role);
                 return false;
             }
             switch (role) {
@@ -342,6 +361,10 @@ public class Frame extends javax.swing.JFrame {
     public void loginNav() {
         signedInUser = null;
         clientHomePnl.setUsername(null);
+        adminBtn.setVisible(false);
+        managerBtn.setVisible(false);
+        staffBtn.setVisible(false);
+        clientBtn.setVisible(false);
         frameView.show(Container, "loginPnl");
     }
 

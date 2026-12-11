@@ -6,7 +6,11 @@
 package View;
 
 import Controller.SQLite;
+import Controller.Authorization;
+import Controller.Authorization.Permission;
 import Model.Product;
+import java.time.Instant;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -18,6 +22,11 @@ import javax.swing.table.DefaultTableModel;
  * @author beepxD
  */
 public class MgmtProduct extends javax.swing.JPanel {
+
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9 ]{0,48}[A-Za-z0-9])?");
+    private static final Pattern WHOLE = Pattern.compile("[0-9]{1,7}");
+    private static final Pattern MONEY = Pattern.compile("[0-9]{1,7}(\\.[0-9]{1,2})?");
+    private static final String BAD_INPUT = "Invalid input. Nothing was changed.";
 
     public SQLite sqlite;
     public DefaultTableModel tableModel;
@@ -35,6 +44,12 @@ public class MgmtProduct extends javax.swing.JPanel {
 //        deleteBtn.setVisible(false);
     }
 
+    private void rejectInput(String what) {
+        sqlite.addLogs("VALIDATION_FAILURE", String.valueOf(Authorization.currentUsername()),
+                what + " input rejected.", Instant.now().toString());
+        JOptionPane.showMessageDialog(this, BAD_INPUT);
+    }
+
     void configureActions(boolean canPurchase) {
         purchaseBtn.setVisible(canPurchase);
         addBtn.setVisible(!canPurchase);
@@ -43,18 +58,21 @@ public class MgmtProduct extends javax.swing.JPanel {
     }
 
     public void init(){
-        //      CLEAR TABLE
-        for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
-            tableModel.removeRow(0);
+        tableModel.setRowCount(0);
+        purchaseBtn.setVisible(Authorization.has(Permission.PURCHASE_PRODUCT));
+        boolean manage = Authorization.has(Permission.MANAGE_PRODUCTS);
+        addBtn.setVisible(manage);
+        editBtn.setVisible(manage);
+        deleteBtn.setVisible(manage);
+        if (!Authorization.can(Permission.VIEW_PRODUCTS)) {
+            return;
         }
-        
-//      LOAD CONTENTS
-        ArrayList<Product> products = sqlite.getProduct();
-        for(int nCtr = 0; nCtr < products.size(); nCtr++){
-            tableModel.addRow(new Object[]{
-                products.get(nCtr).getName(), 
-                products.get(nCtr).getStock(), 
-                products.get(nCtr).getPrice()});
+        try {
+            for (Product p : sqlite.getProduct()) {
+                tableModel.addRow(new Object[]{p.getName(), p.getStock(), p.getPrice()});
+            }
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }
     
@@ -181,87 +199,116 @@ public class MgmtProduct extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void purchaseBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_purchaseBtnActionPerformed
-        if (!purchaseBtn.isVisible()) {
+        if (!purchaseBtn.isVisible() || !Authorization.can(Permission.PURCHASE_PRODUCT)) {
             return;
         }
-        if(table.getSelectedRow() >= 0){
-            JTextField stockFld = new JTextField("0");
-            designer(stockFld, "PRODUCT STOCK");
-
-            Object[] message = {
-                "How many " + tableModel.getValueAt(table.getSelectedRow(), 0) + " do you want to purchase?", stockFld
-            };
-
-            int result = JOptionPane.showConfirmDialog(null, message, "PURCHASE PRODUCT", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
-
-            if (result == JOptionPane.OK_OPTION) {
-                System.out.println(stockFld.getText());
-            }
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            return;
+        }
+        String name = (String) tableModel.getValueAt(row, 0);
+        JTextField stockFld = new JTextField("1");
+        designer(stockFld, "QUANTITY");
+        Object[] message = {"How many " + name + " do you want to purchase?", stockFld};
+        if (JOptionPane.showConfirmDialog(null, message, "PURCHASE PRODUCT",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        String qty = stockFld.getText();
+        if (!WHOLE.matcher(qty).matches() || Integer.parseInt(qty) < 1) {
+            rejectInput("Purchase");
+            return;
+        }
+        try {
+            boolean ok = sqlite.purchaseProduct(name, Integer.parseInt(qty));
+            JOptionPane.showMessageDialog(this, ok ? "Purchase complete." : "The purchase could not be completed.");
+            init();
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }//GEN-LAST:event_purchaseBtnActionPerformed
 
     private void addBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_addBtnActionPerformed
-        if (!addBtn.isVisible()) {
+        if (!addBtn.isVisible() || !Authorization.can(Permission.MANAGE_PRODUCTS)) {
             return;
         }
         JTextField nameFld = new JTextField();
         JTextField stockFld = new JTextField();
         JTextField priceFld = new JTextField();
-
         designer(nameFld, "PRODUCT NAME");
         designer(stockFld, "PRODUCT STOCK");
         designer(priceFld, "PRODUCT PRICE");
-
-        Object[] message = {
-            "Insert New Product Details:", nameFld, stockFld, priceFld
-        };
-
-        int result = JOptionPane.showConfirmDialog(null, message, "ADD PRODUCT", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
-
-        if (result == JOptionPane.OK_OPTION) {
-            System.out.println(nameFld.getText());
-            System.out.println(stockFld.getText());
-            System.out.println(priceFld.getText());
+        Object[] message = {"Insert New Product Details:", nameFld, stockFld, priceFld};
+        if (JOptionPane.showConfirmDialog(null, message, "ADD PRODUCT",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        if (!NAME.matcher(nameFld.getText()).matches() || !WHOLE.matcher(stockFld.getText()).matches()
+                || !MONEY.matcher(priceFld.getText()).matches()) {
+            rejectInput("Product");
+            return;
+        }
+        try {
+            sqlite.insertProduct(nameFld.getText(), Integer.parseInt(stockFld.getText()),
+                    Double.parseDouble(priceFld.getText()));
+            init();
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }//GEN-LAST:event_addBtnActionPerformed
 
     private void editBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_editBtnActionPerformed
-        if (!editBtn.isVisible()) {
+        if (!editBtn.isVisible() || !Authorization.can(Permission.MANAGE_PRODUCTS)) {
             return;
         }
-        if(table.getSelectedRow() >= 0){
-            JTextField nameFld = new JTextField(tableModel.getValueAt(table.getSelectedRow(), 0) + "");
-            JTextField stockFld = new JTextField(tableModel.getValueAt(table.getSelectedRow(), 1) + "");
-            JTextField priceFld = new JTextField(tableModel.getValueAt(table.getSelectedRow(), 2) + "");
-
-            designer(nameFld, "PRODUCT NAME");
-            designer(stockFld, "PRODUCT STOCK");
-            designer(priceFld, "PRODUCT PRICE");
-
-            Object[] message = {
-                "Edit Product Details:", nameFld, stockFld, priceFld
-            };
-
-            int result = JOptionPane.showConfirmDialog(null, message, "EDIT PRODUCT", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
-
-            if (result == JOptionPane.OK_OPTION) {
-                System.out.println(nameFld.getText());
-                System.out.println(stockFld.getText());
-                System.out.println(priceFld.getText());
-            }
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            return;
+        }
+        String original = (String) tableModel.getValueAt(row, 0);
+        JTextField nameFld = new JTextField(original);
+        JTextField stockFld = new JTextField(tableModel.getValueAt(row, 1) + "");
+        JTextField priceFld = new JTextField(tableModel.getValueAt(row, 2) + "");
+        designer(nameFld, "PRODUCT NAME");
+        designer(stockFld, "PRODUCT STOCK");
+        designer(priceFld, "PRODUCT PRICE");
+        Object[] message = {"Edit Product Details:", nameFld, stockFld, priceFld};
+        if (JOptionPane.showConfirmDialog(null, message, "EDIT PRODUCT",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        if (!NAME.matcher(nameFld.getText()).matches() || !WHOLE.matcher(stockFld.getText()).matches()
+                || !MONEY.matcher(priceFld.getText()).matches()) {
+            rejectInput("Product");
+            return;
+        }
+        try {
+            sqlite.updateProduct(original, nameFld.getText(), Integer.parseInt(stockFld.getText()),
+                    Double.parseDouble(priceFld.getText()));
+            init();
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }//GEN-LAST:event_editBtnActionPerformed
 
     private void deleteBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_deleteBtnActionPerformed
-        if (!deleteBtn.isVisible()) {
+        if (!deleteBtn.isVisible() || !Authorization.can(Permission.MANAGE_PRODUCTS)) {
             return;
         }
-        if(table.getSelectedRow() >= 0){
-            int result = JOptionPane.showConfirmDialog(null, "Are you sure you want to delete " + tableModel.getValueAt(table.getSelectedRow(), 0) + "?", "DELETE PRODUCT", JOptionPane.YES_NO_OPTION);
-            
-            if (result == JOptionPane.YES_OPTION) {
-                System.out.println(tableModel.getValueAt(table.getSelectedRow(), 0));
-            }
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            return;
+        }
+        String name = (String) tableModel.getValueAt(row, 0);
+        if (JOptionPane.showConfirmDialog(null, "Are you sure you want to delete " + name + "?",
+                "DELETE PRODUCT", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            sqlite.deleteProduct(name);
+            init();
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }//GEN-LAST:event_deleteBtnActionPerformed
 

@@ -154,6 +154,53 @@ public final class Authentication {
         });
     }
 
+    public String changeRole(SignedInUser session, String targetUsername, int newRole, char[] currentPassword)
+            throws SQLException {
+        return transaction(connection -> {
+            if (!verifyAdmin(connection, session, currentPassword)) {
+                return "Administrator verification failed.";
+            }
+            String time = Instant.now().toString();
+            if (newRole < CLIENT || newRole > ADMIN) {
+                audit(connection, "VALIDATION_FAILURE", session.username, "Role change rejected.", time);
+                return "Choose a role from 2 to 5.";
+            }
+            Account target = findByUsername(connection, targetUsername);
+            if (target == null || target.id == session.id || !target.isActive()) {
+                return "The selected account cannot be updated.";
+            }
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE users SET role = ?, previous_role = NULL WHERE id = ?")) {
+                update.setInt(1, newRole);
+                update.setInt(2, target.id);
+                update.executeUpdate();
+            }
+            audit(connection, "ROLE_CHANGE", session.username,
+                    "Changed role for " + target.username + " from " + target.role + " to " + newRole + ".", time);
+            return null;
+        });
+    }
+
+    public String deleteUser(SignedInUser session, String targetUsername, char[] currentPassword)
+            throws SQLException {
+        return transaction(connection -> {
+            if (!verifyAdmin(connection, session, currentPassword)) {
+                return "Administrator verification failed.";
+            }
+            Account target = findByUsername(connection, targetUsername);
+            if (target == null || target.id == session.id) {
+                return "The selected account cannot be deleted.";
+            }
+            try (PreparedStatement delete = connection.prepareStatement("DELETE FROM users WHERE id = ?")) {
+                delete.setInt(1, target.id);
+                delete.executeUpdate();
+            }
+            audit(connection, "ACCOUNT_DELETED", session.username,
+                    "Deleted account " + target.username + ".", Instant.now().toString());
+            return null;
+        });
+    }
+
     private boolean verifyAdmin(Connection connection, SignedInUser session, char[] password) throws SQLException {
         Account account = session == null ? null : findById(connection, session.id);
         String time = Instant.now().toString();

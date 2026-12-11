@@ -5,6 +5,8 @@
  */
 package View;
 
+import Controller.Authorization;
+import Controller.Authorization.Permission;
 import Controller.SQLite;
 import Model.History;
 import Model.Product;
@@ -39,40 +41,36 @@ public class MgmtHistory extends javax.swing.JPanel {
 //        reportBtn.setVisible(false);
     }
 
-    private boolean ownHistoryOnly;
-    private String signedInUsername;
-
-    void limitToUser(String username) {
-        ownHistoryOnly = true;
-        signedInUsername = username;
+    void limitToUser(String username) {   // kept so ClientHome compiles; just clears stale rows
         tableModel.setRowCount(0);
     }
 
     private ArrayList<History> loadHistory() {
-        if (!ownHistoryOnly) {
+        if (Authorization.has(Permission.VIEW_ALL_HISTORY)) {
             return sqlite.getHistory();
         }
-        return signedInUsername == null ? new ArrayList<>() : sqlite.getHistory(signedInUsername);
+        if (Authorization.has(Permission.VIEW_OWN_HISTORY)) {
+            return sqlite.getHistory(Authorization.currentUsername());
+        }
+        Authorization.can(Permission.VIEW_OWN_HISTORY);   // logs the denied attempt
+        return new ArrayList<>();
+    }
+
+    private void addRow(History h) {
+        Product product = sqlite.getProduct(h.getName());
+        double price = product == null ? 0.0 : product.getPrice();
+        tableModel.addRow(new Object[]{h.getUsername(), h.getName(), h.getStock(),
+            price, price * h.getStock(), h.getTimestamp()});
     }
 
     public void init(){
-//      CLEAR TABLE
-        for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
-            tableModel.removeRow(0);
-        }
-        
-//      LOAD CONTENTS
-        ArrayList<History> history = loadHistory();
-        for(int nCtr = 0; nCtr < history.size(); nCtr++){
-            Product product = sqlite.getProduct(history.get(nCtr).getName());
-            tableModel.addRow(new Object[]{
-                history.get(nCtr).getUsername(), 
-                history.get(nCtr).getName(), 
-                history.get(nCtr).getStock(), 
-                product.getPrice(), 
-                product.getPrice() * history.get(nCtr).getStock(), 
-                history.get(nCtr).getTimestamp()
-            });
+        tableModel.setRowCount(0);
+        try {
+            for (History h : loadHistory()) {
+                addRow(h);
+            }
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }
     
@@ -191,23 +189,19 @@ public class MgmtHistory extends javax.swing.JPanel {
             }
 
 //          LOAD CONTENTS
-            ArrayList<History> history = loadHistory();
-            for(int nCtr = 0; nCtr < history.size(); nCtr++){
-                if(searchFld.getText().contains(history.get(nCtr).getUsername()) || 
-                   history.get(nCtr).getUsername().contains(searchFld.getText()) || 
-                   searchFld.getText().contains(history.get(nCtr).getName()) || 
-                   history.get(nCtr).getName().contains(searchFld.getText())){
-                
-                    Product product = sqlite.getProduct(history.get(nCtr).getName());
-                    tableModel.addRow(new Object[]{
-                        history.get(nCtr).getUsername(), 
-                        history.get(nCtr).getName(), 
-                        history.get(nCtr).getStock(), 
-                        product.getPrice(), 
-                        product.getPrice() * history.get(nCtr).getStock(), 
-                        history.get(nCtr).getTimestamp()
-                    });
+            try {
+                ArrayList<History> history = loadHistory();
+                for(int nCtr = 0; nCtr < history.size(); nCtr++){
+                    if(searchFld.getText().contains(history.get(nCtr).getUsername()) || 
+                       history.get(nCtr).getUsername().contains(searchFld.getText()) || 
+                       searchFld.getText().contains(history.get(nCtr).getName()) || 
+                       history.get(nCtr).getName().contains(searchFld.getText())){
+
+                        addRow(history.get(nCtr));
+                    }
                 }
+            } catch (RuntimeException failure) {
+                Errors.show(this, failure);
             }
         }
     }//GEN-LAST:event_searchBtnActionPerformed
