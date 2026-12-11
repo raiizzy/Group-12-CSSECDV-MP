@@ -71,21 +71,27 @@ public class SQLite {
     }
     
     public void createHistoryTable() {
-        String sql = "CREATE TABLE IF NOT EXISTS history (\n"
-            + " id INTEGER PRIMARY KEY AUTOINCREMENT,\n"
-            + " username TEXT NOT NULL,\n"
-            + " name TEXT NOT NULL,\n"
-            + " stock INTEGER DEFAULT 0,\n"
-            + " timestamp TEXT NOT NULL\n"
-            + ");";
+        String sql = "CREATE TABLE IF NOT EXISTS history ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, name TEXT NOT NULL, "
+                + "stock INTEGER DEFAULT 0, timestamp TEXT NOT NULL, unit_price REAL)";
 
-        try (Connection conn = DriverManager.getConnection(driverURL);
-            Statement stmt = conn.createStatement()) {
-            stmt.execute(sql);
-            System.out.println("Table history in database.db created.");
-        } catch (Exception ex) {
-            System.out.print(ex);
-        }
+        write("Unable to initialize purchase history.", connection -> {
+            try (PreparedStatement create = connection.prepareStatement(sql)) {
+                create.executeUpdate();
+            }
+            try (PreparedStatement schema = connection.prepareStatement("PRAGMA table_info(history)");
+                    ResultSet columns = schema.executeQuery()) {
+                while (columns.next()) {
+                    if ("unit_price".equals(columns.getString("name"))) {
+                        return;
+                    }
+                }
+            }
+            try (PreparedStatement alter = connection.prepareStatement(
+                    "ALTER TABLE history ADD COLUMN unit_price REAL")) {
+                alter.executeUpdate();
+            }
+        });
     }
     
     public void createLogsTable() {
@@ -289,12 +295,15 @@ public class SQLite {
                 return;
             }
             try (PreparedStatement s = c.prepareStatement(
-                    "INSERT INTO history(username, name, stock, timestamp) VALUES (?, ?, ?, ?)")) {
+                    "INSERT INTO history(username, name, stock, timestamp, unit_price) "
+                            + "SELECT ?, name, ?, ?, price FROM product WHERE name = ?")) {
                 s.setString(1, username);
-                s.setString(2, productName);
-                s.setInt(3, quantity);
-                s.setString(4, new Timestamp(new Date().getTime()).toString());
-                s.executeUpdate();
+                s.setInt(2, quantity);
+                s.setString(3, new Timestamp(new Date().getTime()).toString());
+                s.setString(4, productName);
+                if (s.executeUpdate() != 1) {
+                    throw new SQLException("Purchase history row was not inserted.");
+                }
             }
             done[0] = true;
         });
@@ -320,7 +329,7 @@ public class SQLite {
     }
 
     private ArrayList<History> queryHistory(String username) {
-        String sql = "SELECT id, username, name, stock, timestamp FROM history"
+        String sql = "SELECT id, username, name, stock, timestamp, unit_price FROM history"
                 + (username == null ? "" : " WHERE username = ?");
         ArrayList<History> histories = new ArrayList<>();
         try (Connection connection = openConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -330,7 +339,8 @@ public class SQLite {
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
                     histories.add(new History(result.getInt("id"), result.getString("username"),
-                            result.getString("name"), result.getInt("stock"), result.getString("timestamp")));
+                            result.getString("name"), result.getInt("stock"), result.getString("timestamp"),
+                            result.getBigDecimal("unit_price")));
                 }
             }
         } catch (SQLException failure) {
@@ -371,7 +381,7 @@ public class SQLite {
         return products;
     }
 
-    // Internal price lookup for the history view. Returns null if the product no longer exists.
+    // Returns null if the product does not exist.
     public Product getProduct(String name) {
         try (Connection conn = openConnection();
              PreparedStatement stmt = conn.prepareStatement("SELECT name, stock, price FROM product WHERE name = ?")) {

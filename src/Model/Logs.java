@@ -6,8 +6,8 @@
 package Model;
 
 import java.sql.Timestamp;
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Date;
 
 /**
@@ -21,8 +21,6 @@ public class Logs {
     private String username;
     private String desc;
     private Timestamp timestamp;
-
-    private SimpleDateFormat dateformat = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss.SSS");
     
     public Logs(String event, String desc){
         this.event = event;
@@ -43,10 +41,21 @@ public class Logs {
         this.event = event;
         this.username = username;
         this.desc = desc;
+        this.timestamp = parseTimestamp(timestamp);
+    }
+
+    private static Timestamp parseTimestamp(String timestamp) {
+        if (timestamp == null) {
+            return null;
+        }
         try {
-            this.timestamp = new Timestamp(dateformat.parse(timestamp).getTime());
-        } catch (ParseException ex) {
-            ex.printStackTrace();
+            return Timestamp.from(Instant.parse(timestamp));
+        } catch (DateTimeParseException legacyFormat) {
+            try {
+                return Timestamp.valueOf(timestamp);
+            } catch (IllegalArgumentException invalidTimestamp) {
+                return null;
+            }
         }
     }
     

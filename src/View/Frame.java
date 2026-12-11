@@ -233,6 +233,7 @@ public class Frame extends javax.swing.JFrame {
         
         this.main = controller;
         try {
+            main.sqlite.createHistoryTable();
             authentication = new Authentication(main.sqlite);
         } catch (SQLException | RuntimeException failure) {
             authentication = null;
