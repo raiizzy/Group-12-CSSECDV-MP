@@ -5,6 +5,8 @@
  */
 package View;
 
+import Controller.Authorization;
+import Controller.Authorization.Permission;
 import Controller.SQLite;
 import Model.Logs;
 import java.util.ArrayList;
@@ -24,6 +26,7 @@ public class MgmtLogs extends javax.swing.JPanel {
         this.sqlite = sqlite;
         tableModel = (DefaultTableModel)table.getModel();
         table.getTableHeader().setFont(new java.awt.Font("SansSerif", java.awt.Font.BOLD, 14));
+        clearBtn.setVisible(false);   // audit logs must not be erasable from the UI
         
 //        UNCOMMENT TO DISABLE BUTTONS
 //        clearBtn.setVisible(false);
@@ -31,19 +34,16 @@ public class MgmtLogs extends javax.swing.JPanel {
     }
 
     public void init(){
-        //      CLEAR TABLE
-        for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
-            tableModel.removeRow(0);
+        tableModel.setRowCount(0);
+        if (!Authorization.can(Permission.VIEW_LOGS)) {
+            return;
         }
-        
-//      LOAD CONTENTS
-        ArrayList<Logs> logs = sqlite.getLogs();
-        for(int nCtr = 0; nCtr < logs.size(); nCtr++){
-            tableModel.addRow(new Object[]{
-                logs.get(nCtr).getEvent(), 
-                logs.get(nCtr).getUsername(), 
-                logs.get(nCtr).getDesc(), 
-                logs.get(nCtr).getTimestamp()});
+        try {
+            for (Logs l : sqlite.getLogs()) {
+                tableModel.addRow(new Object[]{l.getEvent(), l.getUsername(), l.getDesc(), l.getTimestamp()});
+            }
+        } catch (RuntimeException failure) {
+            Errors.show(this, failure);
         }
     }
     /**
@@ -139,6 +139,9 @@ public class MgmtLogs extends javax.swing.JPanel {
     }//GEN-LAST:event_clearBtnActionPerformed
 
     private void debugBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_debugBtnActionPerformed
+        if (!Authorization.can(Permission.VIEW_LOGS)) {
+            return;
+        }
         if(sqlite.DEBUG_MODE == 1)
             sqlite.DEBUG_MODE = 0;
         else
