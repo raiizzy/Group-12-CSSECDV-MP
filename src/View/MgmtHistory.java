@@ -9,7 +9,7 @@ import Controller.Authorization;
 import Controller.Authorization.Permission;
 import Controller.SQLite;
 import Model.History;
-import Model.Product;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import javax.swing.JOptionPane;
 import javax.swing.JTextField;
@@ -57,10 +57,11 @@ public class MgmtHistory extends javax.swing.JPanel {
     }
 
     private void addRow(History h) {
-        Product product = sqlite.getProduct(h.getName());
-        double price = product == null ? 0.0 : product.getPrice();
+        BigDecimal unitPrice = h.getUnitPrice();
+        Object price = unitPrice == null ? "Unavailable" : unitPrice;
+        Object total = unitPrice == null ? "Unavailable" : unitPrice.multiply(BigDecimal.valueOf(h.getStock()));
         tableModel.addRow(new Object[]{h.getUsername(), h.getName(), h.getStock(),
-            price, price * h.getStock(), h.getTimestamp()});
+            price, total, h.getTimestamp()});
     }
 
     public void init(){
