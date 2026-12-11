@@ -474,7 +474,7 @@ public class SQLite {
              ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
                 products.add(new Product(rs.getInt("id"), rs.getString("name"),
-                        rs.getInt("stock"), rs.getFloat("price")));
+                        rs.getInt("stock"), rs.getDouble("price")));
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("Unable to load products.", failure);
@@ -488,7 +488,7 @@ public class SQLite {
              PreparedStatement stmt = conn.prepareStatement("SELECT name, stock, price FROM product WHERE name = ?")) {
             stmt.setString(1, name);
             try (ResultSet rs = stmt.executeQuery()) {
-                return rs.next() ? new Product(rs.getString("name"), rs.getInt("stock"), rs.getFloat("price")) : null;
+                return rs.next() ? new Product(rs.getString("name"), rs.getInt("stock"), rs.getDouble("price")) : null;
             }
         } catch (SQLException failure) {
             throw new IllegalStateException("Unable to load the product.", failure);
