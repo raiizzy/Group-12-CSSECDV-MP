@@ -21,6 +21,88 @@ public class SQLite {
     public int DEBUG_MODE = 0;
     String driverURL = "jdbc:sqlite:" + "database.db";
 
+    public static final int MAX_USERNAME_LEN = 32;
+    public static final int MAX_PRODUCT_NAME_LEN = 64;
+    public static final int MAX_LOG_TEXT_LEN = 255;
+    public static final int MAX_QUANTITY = 100_000;
+    public static final double MAX_PRICE = 1_000_000.00;
+
+    private static final java.util.regex.Pattern USERNAME_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,32}");
+    private static final java.util.regex.Pattern PRODUCT_NAME_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9 _\\-().]{1,64}");
+    private static final java.time.format.DateTimeFormatter AUDIT_TS_FMT =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS");
+
+    public static String currentAuditTimestamp() {
+        return java.time.LocalDateTime.now().format(AUDIT_TS_FMT);
+    }
+
+    public boolean isValidUsername(String username) {
+        return username != null
+                && username.length() <= MAX_USERNAME_LEN
+                && USERNAME_PATTERN.matcher(username).matches();
+    }
+
+    public boolean isValidProductName(String name) {
+        return name != null
+                && !name.trim().isEmpty()
+                && name.length() <= MAX_PRODUCT_NAME_LEN
+                && PRODUCT_NAME_PATTERN.matcher(name.trim()).matches();
+    }
+
+    public boolean isValidStock(int stock) {
+        return stock >= 0 && stock <= MAX_QUANTITY;
+    }
+
+    public boolean isValidPurchaseQuantity(int qty) {
+        return qty > 0 && qty <= MAX_QUANTITY;
+    }
+
+    public boolean isValidPrice(double price) {
+        return !Double.isNaN(price)
+                && !Double.isInfinite(price)
+                && price > 0.0
+                && price <= MAX_PRICE;
+    }
+
+    private String sanitizeAuditText(String raw, String fallback) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return fallback;
+        }
+        String cleaned = raw.replaceAll("[\\r\\n]+", " ").trim();
+        cleaned = cleaned.replaceAll("(?i)(password|passwd|pwd|hash|salt)\\s*[:=]\\s*\\S+", "[REDACTED]");
+        if (cleaned.length() > MAX_LOG_TEXT_LEN) {
+            cleaned = cleaned.substring(0, MAX_LOG_TEXT_LEN);
+        }
+        return cleaned;
+    }
+
+    public void logSecurityEvent(String event, String username, String description) {
+        String safeEvent = sanitizeAuditText(event, "SECURITY_EVENT");
+        String safeUser = isValidUsername(username) ? username : "UNKNOWN";
+        String safeDesc = sanitizeAuditText(description, "Event recorded.");
+        addLogs(safeEvent, safeUser, safeDesc, currentAuditTimestamp());
+    }
+
+    public void logValidationFailure(String username, String fieldOrAction, String reason) {
+        String actor = username != null ? username : Authorization.currentUsername();
+        logSecurityEvent("VALIDATION_FAILURE", actor,
+                sanitizeAuditText(fieldOrAction, "Input") + ": " + sanitizeAuditText(reason, "Invalid input."));
+    }
+
+    public void logAuthOutcome(String username, boolean success, String detail) {
+        String event = success ? "LOGIN_SUCCESS" : "LOGIN_FAILURE";
+        logSecurityEvent(event, username,
+                sanitizeAuditText(detail, success ? "Sign-in succeeded." : "Sign-in rejected."));
+    }
+
+    public void logAuthorizationDenial(String username, String actionOrResource) {
+        String actor = username != null ? username : Authorization.currentUsername();
+        logSecurityEvent("ACCESS_DENIED", actor,
+                "Denied access to " + sanitizeAuditText(actionOrResource, "restricted resource") + ".");
+    }
+
     Connection openConnection() throws SQLException {
         return DriverManager.getConnection(driverURL);
     }
@@ -66,7 +148,7 @@ public class SQLite {
                 System.out.println("Database database.db created.");
             }
         } catch (Exception ex) {
-            System.out.print(ex);
+        
         }
     }
     
@@ -84,7 +166,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table history in database.db created.");
         } catch (Exception ex) {
-            System.out.print(ex);
+    
         }
     }
     
@@ -102,7 +184,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table logs in database.db created.");
         } catch (Exception ex) {
-            System.out.print(ex);
+    
         }
     }
      
@@ -119,7 +201,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table product in database.db created.");
         } catch (Exception ex) {
-            System.out.print(ex);
+    
         }
     }
      
@@ -137,7 +219,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table users in database.db created.");
         } catch (Exception ex) {
-            System.out.print(ex);
+    
         }
     }
     
@@ -149,7 +231,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table history in database.db dropped.");
         } catch (Exception ex) {
-            System.out.print(ex);
+            
         }
     }
     
@@ -161,7 +243,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table logs in database.db dropped.");
         } catch (Exception ex) {
-            System.out.print(ex);
+            
         }
     }
     
@@ -173,7 +255,7 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table product in database.db dropped.");
         } catch (Exception ex) {
-            System.out.print(ex);
+            
         }
     }
     
@@ -185,20 +267,27 @@ public class SQLite {
             stmt.execute(sql);
             System.out.println("Table users in database.db dropped.");
         } catch (Exception ex) {
-            System.out.print(ex);
+            
         }
     }
     
-    // NOTE: still uses string concatenation. Only used by the commented seed code in Main.
     // Convert to a prepared statement like addProduct, or leave to your Data Validation teammate.
-    public void addHistory(String username, String name, int stock, String timestamp) {
-        String sql = "INSERT INTO history(username,name,stock,timestamp) VALUES('" + username + "','" + name + "','" + stock + "','" + timestamp + "')";
-        
-        try (Connection conn = DriverManager.getConnection(driverURL);
-            Statement stmt = conn.createStatement()){
-            stmt.execute(sql);
-        } catch (Exception ex) {
-            System.out.print(ex);
+    public boolean addHistory(String username, String name, int stock, String timestamp) {
+        if (!isValidUsername(username) || !isValidProductName(name) || !isValidPurchaseQuantity(stock)) {
+            logValidationFailure(username, "History", "Invalid username, product name, or quantity.");
+            return false;
+        }
+        String ts = (timestamp == null || timestamp.trim().isEmpty()) ? currentAuditTimestamp() : timestamp.trim();
+        String sql = "INSERT INTO history(username, name, stock, timestamp) VALUES (?, ?, ?, ?)";
+        try (Connection conn = openConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, username);
+            stmt.setString(2, name.trim());
+            stmt.setInt(3, stock);
+            stmt.setString(4, ts);
+            return stmt.executeUpdate() > 0;
+        } catch (SQLException ex) {
+            return false;
         }
     }
     
@@ -269,19 +358,25 @@ public class SQLite {
     }
 
     /** Atomic: stock decrement and history row succeed together or not at all. */
+    /** Atomic: stock decrement and history row succeed together or not at all. */
     public boolean purchaseProduct(String productName, int quantity) {
         Authorization.require(Authorization.Permission.PURCHASE_PRODUCT);
         String username = Authorization.currentUsername();   // taken from the session, never from the UI
-        if (username == null || productName == null || quantity < 1) {
+        if (username == null) {
             return false;
         }
+        if (!isValidProductName(productName) || !isValidPurchaseQuantity(quantity)) {
+            logValidationFailure(username, "Purchase", "Invalid product name or quantity.");
+            return false;
+        }
+        String trimmedName = productName.trim();
         boolean[] done = {false};
         write("Unable to complete the purchase.", c -> {
             int updated;
             try (PreparedStatement s = c.prepareStatement(
                     "UPDATE product SET stock = stock - ? WHERE name = ? AND stock >= ?")) {
                 s.setInt(1, quantity);
-                s.setString(2, productName);
+                s.setString(2, trimmedName);
                 s.setInt(3, quantity);
                 updated = s.executeUpdate();
             }
@@ -291,9 +386,9 @@ public class SQLite {
             try (PreparedStatement s = c.prepareStatement(
                     "INSERT INTO history(username, name, stock, timestamp) VALUES (?, ?, ?, ?)")) {
                 s.setString(1, username);
-                s.setString(2, productName);
+                s.setString(2, trimmedName);
                 s.setInt(3, quantity);
-                s.setString(4, new Timestamp(new Date().getTime()).toString());
+                s.setString(4, currentAuditTimestamp());
                 s.executeUpdate();
             }
             done[0] = true;

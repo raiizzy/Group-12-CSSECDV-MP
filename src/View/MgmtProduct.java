@@ -214,13 +214,24 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        String qty = stockFld.getText();
-        if (!WHOLE.matcher(qty).matches() || Integer.parseInt(qty) < 1) {
+        String qty = stockFld.getText().trim();
+        if (!WHOLE.matcher(qty).matches()) {
+            rejectInput("Purchase");
+            return;
+        }
+        int parsedQty;
+        try {
+            parsedQty = Integer.parseInt(qty);
+        } catch (NumberFormatException ex) {
+            rejectInput("Purchase");
+            return;
+        }
+        if (!sqlite.isValidPurchaseQuantity(parsedQty)) {
             rejectInput("Purchase");
             return;
         }
         try {
-            boolean ok = sqlite.purchaseProduct(name, Integer.parseInt(qty));
+            boolean ok = sqlite.purchaseProduct(name, parsedQty);
             JOptionPane.showMessageDialog(this, ok ? "Purchase complete." : "The purchase could not be completed.");
             init();
         } catch (RuntimeException failure) {
@@ -243,14 +254,30 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        if (!NAME.matcher(nameFld.getText()).matches() || !WHOLE.matcher(stockFld.getText()).matches()
-                || !MONEY.matcher(priceFld.getText()).matches()) {
+        String prodName = nameFld.getText().trim();
+        String stockRaw = stockFld.getText().trim();
+        String priceRaw = priceFld.getText().trim();
+        if (!NAME.matcher(prodName).matches() || !WHOLE.matcher(stockRaw).matches()
+                || !MONEY.matcher(priceRaw).matches()) {
+            rejectInput("Product");
+            return;
+        }
+        int parsedStock;
+        double parsedPrice;
+        try {
+            parsedStock = Integer.parseInt(stockRaw);
+            parsedPrice = Double.parseDouble(priceRaw);
+        } catch (NumberFormatException ex) {
+            rejectInput("Product");
+            return;
+        }
+        if (!sqlite.isValidProductName(prodName) || !sqlite.isValidStock(parsedStock)
+                || !sqlite.isValidPrice(parsedPrice)) {
             rejectInput("Product");
             return;
         }
         try {
-            sqlite.insertProduct(nameFld.getText(), Integer.parseInt(stockFld.getText()),
-                    Double.parseDouble(priceFld.getText()));
+            sqlite.insertProduct(prodName, parsedStock, parsedPrice);
             init();
         } catch (RuntimeException failure) {
             Errors.show(this, failure);
@@ -277,14 +304,30 @@ public class MgmtProduct extends javax.swing.JPanel {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null) != JOptionPane.OK_OPTION) {
             return;
         }
-        if (!NAME.matcher(nameFld.getText()).matches() || !WHOLE.matcher(stockFld.getText()).matches()
-                || !MONEY.matcher(priceFld.getText()).matches()) {
+        String prodName = nameFld.getText().trim();
+        String stockRaw = stockFld.getText().trim();
+        String priceRaw = priceFld.getText().trim();
+        if (!NAME.matcher(prodName).matches() || !WHOLE.matcher(stockRaw).matches()
+                || !MONEY.matcher(priceRaw).matches()) {
+            rejectInput("Product");
+            return;
+        }
+        int parsedStock;
+        double parsedPrice;
+        try {
+            parsedStock = Integer.parseInt(stockRaw);
+            parsedPrice = Double.parseDouble(priceRaw);
+        } catch (NumberFormatException ex) {
+            rejectInput("Product");
+            return;
+        }
+        if (!sqlite.isValidProductName(prodName) || !sqlite.isValidStock(parsedStock)
+                || !sqlite.isValidPrice(parsedPrice)) {
             rejectInput("Product");
             return;
         }
         try {
-            sqlite.updateProduct(original, nameFld.getText(), Integer.parseInt(stockFld.getText()),
-                    Double.parseDouble(priceFld.getText()));
+            sqlite.updateProduct(original, prodName, parsedStock, parsedPrice);
             init();
         } catch (RuntimeException failure) {
             Errors.show(this, failure);

@@ -70,6 +70,7 @@ public class MgmtHistory extends javax.swing.JPanel {
                 addRow(h);
             }
         } catch (RuntimeException failure) {
+            tableModel.setRowCount(0);
             Errors.show(this, failure);
         }
     }
@@ -173,7 +174,7 @@ public class MgmtHistory extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void searchBtnActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_searchBtnActionPerformed
-        JTextField searchFld = new JTextField("0");
+        JTextField searchFld = new JTextField("");
         designer(searchFld, "SEARCH USERNAME OR PRODUCT");
 
         Object[] message = {
@@ -183,24 +184,30 @@ public class MgmtHistory extends javax.swing.JPanel {
         int result = JOptionPane.showConfirmDialog(null, message, "SEARCH HISTORY", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE, null);
 
         if (result == JOptionPane.OK_OPTION) {
-//          CLEAR TABLE
-            for(int nCtr = tableModel.getRowCount(); nCtr > 0; nCtr--){
-                tableModel.removeRow(0);
+            String query = searchFld.getText() == null ? "" : searchFld.getText().trim();
+            if (query.isEmpty() || query.length() > SQLite.MAX_PRODUCT_NAME_LEN
+                    || query.matches(".*[\\r\\n\\p{Cntrl}].*")) {
+                sqlite.addLogs("VALIDATION_FAILURE", String.valueOf(Authorization.currentUsername()),
+                        "History search input rejected.", java.time.Instant.now().toString());
+                JOptionPane.showMessageDialog(this, "Invalid input. Nothing was changed.");
+                return;
             }
 
-//          LOAD CONTENTS
+            tableModel.setRowCount(0);
+
             try {
                 ArrayList<History> history = loadHistory();
-                for(int nCtr = 0; nCtr < history.size(); nCtr++){
-                    if(searchFld.getText().contains(history.get(nCtr).getUsername()) || 
-                       history.get(nCtr).getUsername().contains(searchFld.getText()) || 
-                       searchFld.getText().contains(history.get(nCtr).getName()) || 
-                       history.get(nCtr).getName().contains(searchFld.getText())){
-
-                        addRow(history.get(nCtr));
+                String lowerQuery = query.toLowerCase();
+                for (int nCtr = 0; nCtr < history.size(); nCtr++) {
+                    History entry = history.get(nCtr);
+                    String u = entry.getUsername() == null ? "" : entry.getUsername().toLowerCase();
+                    String p = entry.getName() == null ? "" : entry.getName().toLowerCase();
+                    if (u.contains(lowerQuery) || p.contains(lowerQuery)) {
+                        addRow(entry);
                     }
                 }
             } catch (RuntimeException failure) {
+                tableModel.setRowCount(0);
                 Errors.show(this, failure);
             }
         }
